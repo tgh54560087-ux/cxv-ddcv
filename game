@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Неоновый маятник</title>
+<meta name="claude:search" content="Мобильная аркада на одно касание: герой качается на светящихся крюках, собирает кристаллы и убегает от поднимающейся лавы. Верёвку можно подтягивать, потянув палец вверх. Есть музыка, русский и английский языки, новогодняя тема, уровни, трюки (кольца, обороты вокруг крюка, прыжки) и магазин: темы (неон, Frutiger Aero, тёмная, цветные), скины шаров (боулинг, футбольный, баскетбольный) и усиления.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#07061a;--ink:#f4f0ff;--pink:#ff3d9a;--cyan:#33e8ff;--gold:#ffd24a;--ov:rgba(11,10,31,.55)}
+html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;font-family:"Trebuchet MS",system-ui,sans-serif;color:var(--ink)}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#ui{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0px);padding:12px 16px;display:flex;justify-content:space-between;font-weight:700;font-size:18px;pointer-events:none;text-shadow:0 0 10px var(--pink)}
+#msg{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;padding:12vh 24px calc(env(safe-area-inset-bottom,0px) + 78px);box-sizing:border-box;background:var(--ov)}
+#msg h1{font-size:40px;margin:0 0 8px;color:var(--cyan);text-shadow:0 0 18px var(--cyan)}
+#msg p{margin:4px 0;font-size:18px;max-width:320px;line-height:1.4}
+#msg b{color:var(--gold)}
+.hide{display:none!important}
+button{font:inherit;font-weight:700;font-size:16px;padding:9px 16px;border-radius:999px;border:2px solid var(--cyan);background:transparent;color:var(--ink)}
+button.on,button.ok.sel{background:var(--cyan);color:var(--bg)}
+button.off{opacity:.4}
+#shopB{position:fixed;left:14px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);z-index:2}
+#acts{margin-top:auto;display:flex;flex-direction:column;gap:10px;align-items:center;width:100%}
+#acts button.big{font-size:22px;padding:14px 48px}
+#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;width:100%;max-width:340px}
+#grid button{padding:10px 0;font-size:14px}
+button.lock{opacity:.35}
+#setB{position:fixed;right:14px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);z-index:2}
+#shop,#set{position:fixed;inset:0;background:var(--bg);overflow:auto;touch-action:pan-y;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 24px;box-sizing:border-box;z-index:5}
+#sh{display:flex;justify-content:space-between;align-items:center;font-size:20px;color:var(--gold);margin-bottom:10px}
+#tabs{display:flex;gap:8px;margin-bottom:10px}
+.r{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--cyan)}
+.r div{display:flex;flex-direction:column}
+.r small{opacity:.75;font-size:13px;margin-top:2px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui"><span id="sc">0 м</span><span id="gm"></span><span id="bs"></span></div>
+<div id="msg"><h1 id="t">Неоновый маятник</h1><p id="d">Зажми экран — крюк цепляется за ближайшую точку. Потяни палец вверх — верёвка подтянется. Отпусти — полетишь по инерции.</p><p>Собирай <b>кристаллы</b> и трать их в магазине.</p><p id="s"></p><div id="acts"></div></div>
+<button id="shopB">Магазин</button><button id="setB">Настройки</button>
+<div id="set" class="hide"><div style="display:flex;justify-content:space-between;align-items:center;font-size:20px;color:var(--gold);margin-bottom:10px"><span>Настройки</span><button id="setx">Закрыть</button></div><div id="slist"></div></div>
+<div id="shop" class="hide"><div id="sh"><span id="sg"></span><button id="sx">Закрыть</button></div><div id="tabs"><button data-t="t">Темы</button><button data-t="s">Шары</button><button data-t="u">Усиления</button></div><div id="list"></div></div>
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('c'),ctx=cv.getContext('2d');
+let W,H,S,dpr;
+function rs(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;S=H/700}
+addEventListener('resize',rs);rs();
+// ---- сохранение
+let sv={gems:0,theme:'neon',skin:'ball',ownT:['neon','aero','dark'],ownS:['ball'],up:{fast:0,magnet:0,reach:0},shield:0,best:0,sway:0,spin:0,gspin:0,rod:0,music:1,sfx:1,lang:(navigator.language||'ru').slice(0,2)==='ru'?'ru':'en',lv:{open:1,st:{}}};
+try{const o=JSON.parse(localStorage.getItem('np_save')||'{}');sv=Object.assign(sv,o);sv.up=Object.assign({fast:0,magnet:0,reach:0,grav:0,slow:0,gemx:0,trk:0,jet:0,boost:0},o.up||{})}catch(e){}
+function save(){try{localStorage.setItem('np_save',JSON.stringify(sv))}catch(e){}}
+// ---- темы
+function T(n,p,top,bot,ui,anc,lava,death,x){x=x||{};return Object.assign({n,p,top,bot,ui,anc,lava,death,rope:ui,star:ui,orb:'#ffd24a',pl:'#fff',pg:ui,ink:'#f4f0ff',ov:'rgba(11,10,31,.6)',gold:'#ffd24a'},x)}
+const THEMES={
+neon:T('Неон',0,'#1a1040','#07061a','#33e8ff','#ff3d9a',['#ff3d9a','#ff6a2a','#7a0a2a'],'Лава победила',{star:'#8a7fff',glow:'#ff3d9a'}),
+aero:T('Aero голубой',0,'#1e8fe8','#c4f2ff','#0a86d6','#5fd13a',['#7fe8ff','#1aa0e8','#0a5aa8'],'Ты упал в воду',{bubble:1,gloss:1,rope:'#fff',star:'#fff',pl:'#4cc6ff',pg:'#fff',ink:'#073b63',ov:'rgba(230,250,255,.65)',glow:'#fff',gold:'#d97a00'}),
+dark:T('Тёмная',0,'#141414','#000','#d0d0d0','#ffffff',['#bbb','#444','#111'],'Тьма поглотила',{glow:'#888',ov:'rgba(0,0,0,.65)'}),
+aeroG:T('Aero зелёный',30,'#1fb85a','#d4ffd9','#0a9a4a','#ffd23a',['#9dffb8','#22c26a','#0a6a3a'],'Ты утонул в траве',{bubble:1,gloss:1,rope:'#fff',star:'#fff',pl:'#7dff9a',pg:'#fff',ink:'#064a28',ov:'rgba(230,255,235,.65)',glow:'#fff',gold:'#c46a00'}),
+aeroP:T('Aero розовый',30,'#ff6fb5','#ffe0f0','#d02a86','#7a5cff',['#ffb0da','#ee4fa0','#9a1f6a'],'Ты упал в сироп',{bubble:1,gloss:1,rope:'#fff',star:'#fff',pl:'#ffc2e6',pg:'#fff',ink:'#6a0f46',ov:'rgba(255,235,247,.65)',glow:'#fff',gold:'#b05a00'}),
+red:T('Красная',40,'#3a0505','#120000','#ff6b4a','#ffd24a',['#ffb02a','#ff3a1a','#5a0000'],'Жар победил',{glow:'#ff3a1a'}),
+purple:T('Фиолетовая',40,'#2a0a5a','#0c0220','#c58aff','#5ef0ff',['#e0b0ff','#8a3aff','#2a0a6a'],'Бездна победила',{glow:'#8a3aff'}),
+gold:T('Золотая',60,'#3a2a05','#120a00','#ffd24a','#fff3b0',['#fff3b0','#ffb400','#6a3a00'],'Золото расплавилось',{glow:'#ffb400',gold:'#fff3b0'}),
+aeroO:T('Aero оранжевый',35,'#ff9a2a','#fff0d0','#d86a00','#2aa8ff',['#ffe0a0','#ff9a2a','#a04a00'],'Ты упал в сок',{bubble:1,gloss:1,rope:'#fff',star:'#fff',pl:'#ffd08a',pg:'#fff',ink:'#6a3000',ov:'rgba(255,245,225,.65)',glow:'#fff',gold:'#a04a00'}),
+aeroV:T('Aero фиолетовый',35,'#9a6aff','#e8dcff','#6a35d6','#ffd23a',['#d8c4ff','#8a5aff','#40209a'],'Ты упал в желе',{bubble:1,gloss:1,rope:'#fff',star:'#fff',pl:'#c9b0ff',pg:'#fff',ink:'#2a1070',ov:'rgba(240,235,255,.65)',glow:'#fff',gold:'#6a35d6'}),
+ice:T('Лёд',40,'#bfeaff','#f0fbff','#2a7ac8','#6ad0ff',['#e6f7ff','#9ad8ff','#4a90d0'],'Ты провалился под лёд',{gloss:1,rope:'#2a7ac8',star:'#fff',pg:'#4aa8ff',ink:'#0a3a6a',ov:'rgba(240,250,255,.7)',glow:'#fff',gold:'#2a7ac8',pl:'#fff'}),
+sunset:T('Закат',45,'#ff7a3a','#3a1050','#ffd24a','#ff3d9a',['#ffd24a','#ff5a2a','#5a0a3a'],'Солнце село',{glow:'#ff7a3a'}),
+forest:T('Лес',40,'#0f3a22','#04140a','#7aff9a','#ffd24a',['#a0ff6a','#2aa84a','#0a3a1a'],'Болото затянуло',{glow:'#2aa84a'}),
+candy:T('Конфеты',45,'#ff9ad5','#fff0fa','#e0207a','#33c8ff',['#ffd0ea','#ff5aa8','#c01a6a'],'Ты увяз в карамели',{bubble:1,gloss:1,rope:'#fff',star:'#fff',pl:'#ffd0ea',pg:'#fff',ink:'#6a0f46',ov:'rgba(255,240,250,.65)',glow:'#fff',gold:'#b05a00'}),
+cyber:T('Киберпанк',50,'#1a0030','#00121a','#00ffd0','#ffee00',['#ff00aa','#aa0066','#330022'],'Система упала',{glow:'#ff00aa'}),
+newyear:T('Новый год',0,'#0a1f44','#1e4a7a','#ff5a5a','#2ecc71',['#ff6a6a','#c0182a','#5a0a14'],'Ты упал в глинтвейн',{xmas:1,snow:1,rope:'#fff',star:'#fff',pl:'#fff',pg:'#ffd23a',glow:'#ff5a5a',gold:'#ffd23a',ov:'rgba(8,24,52,.62)'})};
+let TH=THEMES.neon;
+function setTheme(k){sv.theme=k;TH=THEMES[k];const r=document.documentElement.style;
+ const c={'--bg':TH.bot,'--ink':TH.ink,'--pink':TH.glow||TH.ui,'--cyan':TH.ui,'--gold':TH.gold,'--ov':TH.ov};for(const v in c)r.setProperty(v,c[v])}
+if(!THEMES[sv.theme])sv.theme='neon';setTheme(sv.theme);
+for(const k in THEMES)if(THEMES[k].p===0&&!sv.ownT.includes(k))sv.ownT.push(k);
+// ---- скины
+const SK={ball:{n:'Обычный шар',p:0},bowl:{n:'Шар для боулинга',p:50},soccer:{n:'Футбольный мяч',p:40},basket:{n:'Баскетбольный мяч',p:40},gold:{n:'Золотой шар',p:120},tennis:{n:'Теннисный мяч',p:35},eight:{n:'Бильярдный шар',p:45},beach:{n:'Пляжный мяч',p:35},earth:{n:'Планета',p:60},smile:{n:'Смайлик',p:30},bauble:{n:'Ёлочный шар',p:25},snowb:{n:'Снежок',p:0}};
+if(!SK[sv.skin])sv.skin='ball';
+for(const k in SK)if(SK[k].p===0&&!sv.ownS.includes(k))sv.ownS.push(k);
+if(sv.gspin){sv.gems+=80;sv.gspin=0;save()}
+function drawBall(x,y,r,k,rot){
+ ctx.save();ctx.translate(x,y);ctx.rotate(rot);
+ ctx.shadowColor=TH.pg;ctx.shadowBlur=22;
+ ctx.beginPath();ctx.arc(0,0,r,0,7);
+ if(k==='bowl')ctx.fillStyle='#14141c';
+ else if(k==='soccer')ctx.fillStyle='#fff';
+ else if(k==='basket')ctx.fillStyle='#f08a24';
+ else if(k==='gold'){const g=ctx.createLinearGradient(-r,-r,r,r);g.addColorStop(0,'#fff3b0');g.addColorStop(.5,'#ffc400');g.addColorStop(1,'#9a6a00');ctx.fillStyle=g}
+ else if(k==='tennis')ctx.fillStyle='#d4e82a';
+ else if(k==='eight')ctx.fillStyle='#111';
+ else if(k==='beach')ctx.fillStyle='#fff';
+ else if(k==='earth')ctx.fillStyle='#2a7fd8';
+ else if(k==='smile')ctx.fillStyle='#ffd83a';
+ else if(k==='bauble')ctx.fillStyle='#e02a3a';
+ else if(k==='snowb')ctx.fillStyle='#eef8ff';
+ else ctx.fillStyle=TH.pl;
+ ctx.fill();ctx.shadowBlur=0;
+ ctx.save();ctx.clip();
+ if(k==='bowl'){ctx.fillStyle='#000';for(const [a,b] of [[-.35,-.5],[0,-.62],[-.2,-.2]]){ctx.beginPath();ctx.arc(a*r,b*r,r*.13,0,7);ctx.fill()}}
+ if(k==='soccer'){ctx.fillStyle='#111';ctx.beginPath();for(let i=0;i<5;i++){const a=i*1.2566-1.57;ctx.lineTo(Math.cos(a)*r*.42,Math.sin(a)*r*.42)}ctx.fill();
+  for(let i=0;i<5;i++){const a=i*1.2566-.94;ctx.beginPath();ctx.arc(Math.cos(a)*r*.95,Math.sin(a)*r*.95,r*.3,0,7);ctx.fill()}}
+ if(k==='basket'){ctx.strokeStyle='#3a1a05';ctx.lineWidth=Math.max(1.5,r*.13);ctx.beginPath();ctx.moveTo(-r,0);ctx.lineTo(r,0);ctx.moveTo(0,-r);ctx.lineTo(0,r);ctx.stroke();
+  ctx.beginPath();ctx.arc(-r*1.2,0,r*1.0,-.9,.9);ctx.stroke();ctx.beginPath();ctx.arc(r*1.2,0,r*1.0,Math.PI-.9,Math.PI+.9);ctx.stroke()}
+ if(k==='tennis'){ctx.strokeStyle='#fff';ctx.lineWidth=Math.max(1.5,r*.15);ctx.beginPath();ctx.arc(-r*1.2,0,r*1.0,-.9,.9);ctx.stroke();ctx.beginPath();ctx.arc(r*1.2,0,r*1.0,Math.PI-.9,Math.PI+.9);ctx.stroke()}
+ if(k==='eight'){ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(0,0,r*.5,0,7);ctx.fill();ctx.fillStyle='#000';ctx.font='bold '+r*.8+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('8',0,r*.04)}
+ if(k==='beach'){const cs=['#ff3b3b','#fff','#2a8aff','#fff','#ffd83a','#fff'];for(let i=0;i<6;i++){ctx.fillStyle=cs[i];ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,r,i*1.0472,(i+1)*1.0472);ctx.fill()}}
+ if(k==='earth'){ctx.fillStyle='#3fbf5a';for(const [a,b,c,d] of [[-.3,-.2,.35,.25],[.35,.25,.3,.35],[-.1,.55,.25,.15]]){ctx.beginPath();ctx.ellipse(a*r,b*r,c*r,d*r,0,0,7);ctx.fill()}}
+ if(k==='smile'){ctx.fillStyle='#4a2a00';ctx.strokeStyle='#4a2a00';ctx.lineWidth=r*.12;for(const a of [-.3,.3]){ctx.beginPath();ctx.arc(a*r,-.2*r,r*.1,0,7);ctx.fill()}ctx.beginPath();ctx.arc(0,.05*r,r*.5,.25,Math.PI-.25);ctx.stroke()}
+ if(k==='bauble'){ctx.fillStyle='#ffd23a';ctx.fillRect(-r,-r*.15,2*r,r*.3);ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(r*.3,-r*.5,r*.12,0,7);ctx.fill()}
+ if(k==='snowb'){ctx.fillStyle='#bfe3ff';for(const [a,b] of [[-.4,.2],[.3,.4],[.1,-.3]]){ctx.beginPath();ctx.arc(a*r,b*r,r*.16,0,7);ctx.fill()}}
+ ctx.restore();ctx.restore();
+ ctx.fillStyle='rgba(255,255,255,'+(TH.gloss||k==='bowl'||k==='gold'?.8:.35)+')';
+ ctx.beginPath();ctx.ellipse(x-r*.3,y-r*.38,r*.32,r*.2,-.6,0,7);ctx.fill();
+}
+// ---- усиления
+const UP=[
+{id:'fast',n:'Быстрый маятник',d:'Сильнее раскачка на крюке',max:4,price:l=>25*(l+1)},
+{id:'magnet',n:'Магнит кристаллов',d:'Больше радиус сбора',max:3,price:l=>30*(l+1)},
+{id:'reach',n:'Длинный крюк',d:'Цепляешься дальше',max:3,price:l=>35*(l+1)},
+{id:'jet',n:'Реактивный ранец',d:'Держи палец в воздухе, когда нет крюков — взлетаешь. Топливо пополняется на верёвке',max:3,price:l=>60*(l+1)},
+{id:'boost',n:'Стартовый разгон',d:'В начале забега быстро улетаешь вперёд и вверх',max:3,price:l=>30*(l+1)},
+{id:'grav',n:'Лёгкий шар',d:'Меньше гравитация, дольше полёт',max:3,price:l=>40*(l+1)},
+{id:'slow',n:'Остывающая лава',d:'Лава поднимается медленнее',max:3,price:l=>35*(l+1)},
+{id:'gemx',n:'Двойные кристаллы',d:'+1 кристалл за каждый уровень',max:3,price:l=>50*(l+1)},
+{id:'trk',n:'Мастер трюков',d:'Больше кристаллов за трюки',max:3,price:l=>45*(l+1)}];
+// ---- магазин
+let tab='t';
+function row(n,d,btn,cls,fn){const e=document.createElement('div');e.className='r';e.innerHTML='<div><b>'+n+'</b><small>'+d+'</small></div>';const b=document.createElement('button');b.textContent=btn;b.className=cls;b.onclick=fn;e.appendChild(b);return e}
+function render(){
+ const L=$('list');L.innerHTML='';$('sg').textContent='◆ '+sv.gems;gmUp();
+ document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
+ if(tab==='t')for(const k in THEMES){const h=THEMES[k],own=sv.ownT.includes(k),sel=sv.theme===k;
+  L.appendChild(row(h.n,own?'Тема':'Новая тема',own?(sel?'Выбрано':'Выбрать'):'◆ '+h.p,own?'ok'+(sel?' sel':''):(sv.gems<h.p?'off':''),()=>{if(own)setTheme(k);else if(sv.gems>=h.p){sv.gems-=h.p;sv.ownT.push(k);setTheme(k)}save();render()}))}
+ if(tab==='s')for(const k in SK){const h=SK[k],own=sv.ownS.includes(k),sel=sv.skin===k;
+  L.appendChild(row(h.n,'Скин шарика',own?(sel?'Выбрано':'Выбрать'):'◆ '+h.p,own?'ok'+(sel?' sel':''):(sv.gems<h.p?'off':''),()=>{if(own)sv.skin=k;else if(sv.gems>=h.p){sv.gems-=h.p;sv.ownS.push(k);sv.skin=k}save();render()}))}
+ if(tab==='u'){
+  for(const u of UP){const l=sv.up[u.id]||0,mx=l>=u.max,pr=u.price(l);
+   L.appendChild(row(u.n+' '+l+'/'+u.max,u.d,mx?'Макс.':'◆ '+pr,mx?'off':(sv.gems<pr?'off':''),()=>{if(!mx&&sv.gems>=pr){sv.gems-=pr;sv.up[u.id]=l+1;save();render()}}))}
+  L.appendChild(row('Вращение вокруг крюка'+(sv.rod?' ✓':''),'Зацепился — и шар сам крутится вокруг крюка. Отпусти — вылетит по касательной',sv.rod?'Куплено':'◆ 90',sv.rod||sv.gems<90?'off':'',()=>{if(!sv.rod&&sv.gems>=90){sv.gems-=90;sv.rod=1;save();render()}}));
+  L.appendChild(row('Вращение шара'+(sv.spin?' ✓':''),'В полёте шар крутится: каждое сальто даёт кристаллы и разгон',sv.spin?'Куплено':'◆ 70',sv.spin||sv.gems<70?'off':'',()=>{if(!sv.spin&&sv.gems>=70){sv.gems-=70;sv.spin=1;save();render()}}));
+  L.appendChild(row('Раскачка'+(sv.sway?' ✓':''),'Веди палец влево-вправо, чтобы шатать шарик туда-обратно',sv.sway?'Куплено':'◆ 60',sv.sway||sv.gems<60?'off':'',()=>{if(!sv.sway&&sv.gems>=60){sv.gems-=60;sv.sway=1;save();render()}}));
+  L.appendChild(row('Щит от лавы (есть: '+sv.shield+')','Один раз спасает от падения',  '◆ 20',sv.gems<20?'off':'',()=>{if(sv.gems>=20){sv.gems-=20;sv.shield++;save();render()}}))}
+}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
+$('shopB').onclick=()=>{$('shop').classList.remove('hide');render()};
+$('sx').onclick=()=>{$('shop').classList.add('hide');gmUp()};
+function gmUp(){$('gm').textContent='◆ '+sv.gems+(sv.shield?'  щит ×'+sv.shield:'');$('bs').textContent='рекорд '+sv.best}
+gmUp();
+// ---- звук
+const AU={c:null,t:0,n:0};
+const MUS={neon:{r:57,s:[0,3,5,7,10],p:[0,-4,-2,-5],b:104,w:'triangle'},aero:{r:60,s:[0,2,4,7,9],p:[0,-3,-5,-7],b:88,w:'sine'},dark:{r:45,s:[0,3,5,7,10],p:[0,-2,-4,-5],b:70,w:'triangle'},warm:{r:55,s:[0,2,4,7,9],p:[0,5,3,-2],b:96,w:'triangle'},cyber:{r:52,s:[0,3,5,7,10],p:[0,0,-4,-2],b:124,w:'square'}};
+function mood(){const k=sv.theme;if(THEMES[k].xmas)return'xmas';if(/^aero|candy|ice/.test(k))return'aero';if(k==='dark')return'dark';if(k==='cyber')return'cyber';if(/red|gold|sunset|forest/.test(k))return'warm';return'neon'}
+const JBn=[[64,2],[64,2],[64,4],[64,2],[64,2],[64,4],[64,2],[67,2],[60,3],[62,1],[64,8],[65,2],[65,2],[65,3],[65,1],[65,2],[64,2],[64,2],[64,1],[64,1],[64,2],[62,2],[62,2],[64,2],[62,4],[67,4]];
+const JB=[];{let q=0;for(const [m,d] of JBn){JB[q]=[m,d];q+=d}}
+const BA=[48,48,48,48,53,48,55,48];
+function aud(){if(AU.c){if(AU.c.state==='suspended')AU.c.resume();return}try{AU.c=new(window.AudioContext||window.webkitAudioContext)();AU.g=AU.c.createGain();AU.g.gain.value=.2;AU.g.connect(AU.c.destination);AU.t=AU.c.currentTime+.1;setInterval(sched,250)}catch(e){AU.c=null}}
+function nt(m,t,d,w,v){const c=AU.c,o=c.createOscillator(),g=c.createGain();o.type=w;o.frequency.value=440*Math.pow(2,(m-69)/12);g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(v,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);g.connect(AU.g);o.start(t);o.stop(t+d+.05)}
+function sfx(m){if(!AU.c||!sv.sfx)return;const t=AU.c.currentTime;nt(m,t,.22,'triangle',.3);nt(m+7,t+.07,.22,'triangle',.2)}
+function sched(){
+ const c=AU.c;if(!c||!sv.music)return;
+ if(AU.t<c.currentTime)AU.t=c.currentTime+.05;
+ const md=mood();
+ while(AU.t<c.currentTime+.6){
+  const t=AU.t,n=AU.n++;
+  if(md==='xmas'){const sd=.25,k=n%64,i=k%8;
+   if(i===0)nt(BA[k>>3]-12,t,sd*7,'sine',.5);
+   if(JB[k]){nt(JB[k][0],t,sd*JB[k][1]*.9,'triangle',.3);nt(JB[k][0]+12,t,sd*JB[k][1]*.6,'sine',.1)}
+   if(i%2)nt(91,t,.12,'sine',.03);AU.t+=sd;
+  }else{const M=MUS[md],sd=60/M.b/2,i=n%8,bar=(n>>3)%4,root=M.r+M.p[bar],L=M.s.length;
+   if(i===0)nt(root-12,t,sd*7,'sine',.5);
+   const pat=[0,2,3,2,4,2,3,1][i];nt(root+12+M.s[pat%L],t,sd*1.8,M.w,.2);
+   if(i%2===0&&Math.random()<.4)nt(root+24+M.s[Math.floor(Math.random()*L)],t,sd*3,'sine',.1);
+   AU.t+=sd}
+ }
+}
+addEventListener('pointerdown',aud);addEventListener('keydown',aud);
+// ---- язык
+const DICT=[['Неоновый маятник','Neon Pendulum'],['Зажми экран — крюк цепляется. Потяни палец вверх — верёвка подтянется. Играй одним пальцем.','Hold the screen to hook on. Drag up to pull the rope. One finger is enough.'],['Собирай ','Collect '],['кристаллы','crystals'],[' и трать их в магазине.',' and spend them in the shop.'],['Магазин','Shop'],['Закрыть','Close'],['Темы','Themes'],['Шары','Balls'],['Усиления','Upgrades'],['Настройки','Settings'],['рекорд!','record!'],['рекорд','best'],['щит ×','shield ×'],['Уровень пройден','Level complete'],['Уровень','Level'],['Нужно пролететь','Fly'],['уже пройден','cleared'],['Начать','Start'],['Бесконечный забег','Endless run'],['Ты пролетел','You flew'],['Очки:','Score:'],['трюков:','tricks:'],['кристаллов:','crystals:'],['бонус +','bonus +'],['Дальше','Next'],['Ещё раз','Retry'],['Меню','Menu'],['Назад','Back'],
+['Лава победила','The lava won'],['Ты упал в воду','You fell into the water'],['Тьма поглотила','Darkness consumed you'],['Ты утонул в траве','You sank in the grass'],['Ты упал в сироп','You fell into syrup'],['Жар победил','The heat won'],['Бездна победила','The abyss won'],['Золото расплавилось','The gold melted'],['Ты упал в сок','You fell into juice'],['Ты упал в желе','You fell into jelly'],['Ты провалился под лёд','You fell through the ice'],['Солнце село','The sun has set'],['Болото затянуло','The swamp got you'],['Ты увяз в карамели','You got stuck in caramel'],['Система упала','System crash'],['Ты упал в глинтвейн','You fell into mulled wine'],
+['Оборот вокруг крюка','Hook loop'],['Дальний прыжок','Long jump'],['Кольцо','Ring'],['На волоске','Close call'],['Сальто','Flip'],
+['Неон','Neon'],['Aero голубой','Aero blue'],['Тёмная','Dark'],['Aero зелёный','Aero green'],['Aero розовый','Aero pink'],['Красная','Red'],['Фиолетовая','Purple'],['Золотая','Gold'],['Aero оранжевый','Aero orange'],['Aero фиолетовый','Aero violet'],['Лёд','Ice'],['Закат','Sunset'],['Лес','Forest'],['Конфеты','Candy'],['Киберпанк','Cyberpunk'],['Новый год','New Year'],['Новая тема','New theme'],['Тема','Theme'],
+['Обычный шар','Plain ball'],['Шар для боулинга','Bowling ball'],['Футбольный мяч','Soccer ball'],['Баскетбольный мяч','Basketball'],['Золотой шар','Golden ball'],['Теннисный мяч','Tennis ball'],['Бильярдный шар','Billiard ball'],['Пляжный мяч','Beach ball'],['Планета','Planet'],['Смайлик','Smiley'],['Ёлочный шар','Christmas bauble'],['Снежок','Snowball'],['Скин шарика','Ball skin'],
+['Выбрано','Selected'],['Выбрать','Select'],['Макс.','Max'],['Куплено','Owned'],
+['Быстрый маятник','Fast pendulum'],['Сильнее раскачка на крюке','Stronger swing on the hook'],['Магнит кристаллов','Crystal magnet'],['Больше радиус сбора','Bigger pickup radius'],['Длинный крюк','Long hook'],['Цепляешься дальше','Hook on from farther away'],['Реактивный ранец','Jetpack'],['Держи палец в воздухе, когда нет крюков — взлетаешь. Топливо пополняется на верёвке','Hold in the air when no hooks are near to fly up. Fuel refills on the rope'],['Стартовый разгон','Launch boost'],['В начале забега быстро улетаешь вперёд и вверх','Shoot forward and up at the start of a run'],['Лёгкий шар','Light ball'],['Меньше гравитация, дольше полёт','Less gravity, longer flight'],['Остывающая лава','Cooling lava'],['Лава поднимается медленнее','Lava rises slower'],['Двойные кристаллы','Double crystals'],['+1 кристалл за каждый уровень','+1 crystal per level'],['Мастер трюков','Trick master'],['Больше кристаллов за трюки','More crystals for tricks'],['Раскачка','Swing'],['Води палец влево-вправо, чтобы шатать шарик туда-обратно','Drag left and right to sway the ball back and forth'],['Щит от лавы (есть: ','Lava shield (owned: '],['Один раз спасает от падения','Saves you from one fall'],['Вращение шара','Ball spin'],['В полёте шар крутится: каждое сальто даёт кристаллы и разгон','The ball spins in flight: each flip gives crystals and a boost'],
+['Раскрутка пальцем','Finger spin'],['Вращение пальцем','Finger spin'],['Води пальцем по кругу — шар крутится, каждый оборот даёт кристаллы и разгон','Draw circles with your finger to spin the ball: each turn gives crystals and a boost'],
+['Вращение вокруг крюка','Spin around the hook'],['Зацепился — и шар сам крутится вокруг крюка. Отпусти — вылетит по касательной','Hook on and the ball spins around the hook by itself. Let go to shoot off along the tangent'],
+['Музыка','Music'],['Звуки','Sounds'],['Выкл','Off'],['Вкл','On']].sort((a,b)=>b[0].length-a[0].length);
+function tr(s){if(sv.lang!=='en')return s;for(const [a,b] of DICT)if(s.includes(a))s=s.split(a).join(b);return s.replace(/(\d) м(?![а-яё])/g,'$1 m')}
+const ORIG=new WeakMap();
+function trNode(n){if(n.nodeType===3&&/[А-Яа-яЁё]/.test(n.data)){const t=tr(n.data);if(t!==n.data){if(!ORIG.has(n))ORIG.set(n,n.data);n.data=t}}}
+function walk(f,root){const w=document.createTreeWalker(root||document.body,4);let n;while(n=w.nextNode())f(n)}
+function setLang(l){sv.lang=l;save();if(l==='en')walk(trNode);else walk(n=>{if(ORIG.has(n)){n.data=ORIG.get(n);ORIG.delete(n)}})}
+new MutationObserver(ms=>{if(sv.lang!=='en')return;for(const m of ms){m.addedNodes.forEach(x=>{if(x.nodeType===3)trNode(x);else walk(trNode,x)});if(m.type==='characterData')trNode(m.target)}}).observe(document.body,{childList:true,subtree:true,characterData:true});
+// ---- настройки
+function renderSet(){const L=$('slist');L.innerHTML='';
+ L.appendChild(row('Музыка','',sv.music?'Вкл':'Выкл','ok'+(sv.music?' sel':''),()=>{sv.music=sv.music?0:1;if(sv.music)aud();save();renderSet()}));
+ L.appendChild(row('Звуки','',sv.sfx?'Вкл':'Выкл','ok'+(sv.sfx?' sel':''),()=>{sv.sfx=sv.sfx?0:1;save();renderSet()}));
+ L.appendChild(row('Язык / Language','',sv.lang==='ru'?'English':'Русский','ok',()=>{setLang(sv.lang==='ru'?'en':'ru');renderSet()}))}
+$('setB').onclick=()=>{$('set').classList.remove('hide');renderSet()};$('setx').onclick=()=>$('set').classList.add('hide');
+// ---- игра
+const msg=$('msg'),sc=$('sc');
+let p,anch,orbs,cam=0,lava,rope,state='menu',score=0,gems=0,trail,nextX,t0,hold=false,shake=0,lvl=0,target=0,tricks=0,pops=[],swIn=0,px0=0,rings=[];
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function reset(){p={x:0,y:260,vx:260,vy:0,fx:0,jt:true,nmT:0,fuel:.7*(sv.up.jet||0),tb:(sv.up.boost||0)*2,sp:0,gr:0,ga:0};rings=[];tricks=0;pops=[];anch=[{x:150,y:90}];orbs=[];trail=[];rope=null;cam=0;lava=660;score=0;gems=0;shake=0;nextX=150;gen()}
+function gen(){
+ while(nextX<p.x+1800){
+  nextX+=rnd(150,200)+Math.min(nextX/1000*18,90)+Math.min(lvl*5,90);
+  anch.push({x:nextX,y:rnd(70,230)});
+  if(Math.random()<.4)rings.push({x:nextX-rnd(80,120),y:rnd(200,420),r:48,hit:false});
+  if(Math.random()<.7)orbs.push({x:nextX-rnd(60,110),y:rnd(250,450),got:false});
+ }
+ anch=anch.filter(a=>a.x>p.x-600);orbs=orbs.filter(o=>o.x>p.x-600);rings=rings.filter(o=>o.x>p.x-600);
+}
+function attach(){
+ let b=null,bd=1e9;const R=460+60*sv.up.reach+(p.y>520?140:0);
+ for(const a of anch){if(a.x<p.x-(sv.sway?250:20)||a.y>p.y-30)continue;const d=Math.hypot(a.x-p.x,a.y-p.y);if(d<R&&d<bd){bd=d;b=a}}
+ if(b)rope={a:b,L:Math.max(bd,110),la:Math.atan2(p.y-b.y,p.x-b.x),acc:0};
+}
+let py0=0;
+function down(e){if(e.target.closest&&e.target.closest('button,#shop'))return;e.preventDefault();
+ if(state!=='play')return;
+ hold=true;py0=e.clientY||0;px0=e.clientX||0;lx=px0;ly=py0;lvx=lvy=0;swIn=0;attach();if(rope)rope.L0=rope.L}
+function up(e){if(e.target.closest&&e.target.closest('button,#shop'))return;e.preventDefault();if(rope&&sv.rod){p.vx*=1.12;p.vy*=1.12}hold=false;rope=null;swIn=0}
+let lx=0,ly=0,lvx=0,lvy=0,gsT=0;
+addEventListener('pointermove',e=>{if(!hold)return;
+ if(false){const vx=e.clientX-lx,vy=e.clientY-ly,m1=Math.hypot(vx,vy),m0=Math.hypot(lvx,lvy);
+  if(m1>4&&m0>4){const a=Math.atan2(lvx*vy-lvy*vx,lvx*vx+lvy*vy);if(Math.abs(a)<1.2){p.gr+=a;p.ga+=Math.abs(a);if(Math.abs(a)>.12)gsT=performance.now();if(p.ga>=6.2832){p.ga-=6.2832;p.vx+=70;trick('Вращение пальцем',4)}}}
+  if(m1>4){lvx=vx;lvy=vy;lx=e.clientX;ly=e.clientY}}
+ const cir=performance.now()-gsT<300;
+ if(sv.sway&&!cir)swIn=Math.max(-1,Math.min(1,(e.clientX-px0)/(W*.18)));
+ if(rope&&rope.L0&&!cir){const dy=py0-e.clientY;rope.tL=dy>0?Math.max(55,rope.L0-dy/S*1.2):rope.L0}});
+addEventListener('pointerdown',down);addEventListener('pointerup',up);addEventListener('pointercancel',up);
+addEventListener('keydown',e=>{if(e.code==='Space'&&!hold)down(e)});addEventListener('keyup',e=>{if(e.code==='Space')up(e)});
+function start(l){lvl=l||0;target=lvl?250+120*lvl:0;reset();state='play';msg.classList.add('hide');$('shopB').classList.add('hide');$('setB').classList.add('hide')}
+function die(why){sfx(43);
+ state='over';t0=performance.now();hold=false;rope=null;shake=14;
+ const m=Math.floor(score);const nb=m>sv.best;if(nb)sv.best=m;save();gmUp();
+ result(why,false,m,nb);
+}
+function trick(t,c){sfx(88);c=Math.round(c*(1+.5*(sv.up.trk||0)));sv.gems+=c;gems+=c;tricks++;score+=c*2;pops.push({t:t+' +'+c+' ◆',age:0});gmUp()}
+function show(){msg.classList.remove('hide');$('shopB').classList.remove('hide');$('setB').classList.remove('hide')}
+function acts(list){const A=$('acts');A.innerHTML='';list.forEach(([t,f,c])=>{const b=document.createElement('button');b.textContent=t;b.className=c||'';b.onclick=f;A.appendChild(b)})}
+function menu(){state='menu';$('t').textContent='Неоновый маятник';$('d').textContent='Зажми экран — крюк цепляется. Потяни палец вверх — верёвка подтянется. Играй одним пальцем.';$('s').textContent='';const op=sv.lv.open,n=Math.min(sv.lv.sel||op,op);$('t').textContent='Уровень '+n;$('s').textContent='Нужно пролететь '+(250+120*n)+' м'+(n<op?' · уже пройден':'');acts([['Начать',()=>start(n),'big on'],['Бесконечный забег',()=>start(0)]]);if(op>1){const r=document.createElement('div');r.style.cssText='display:flex;gap:8px';[['−10',-10],['−1',-1],['+1',1],['+10',10]].forEach(([t,d])=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{sv.lv.sel=Math.max(1,Math.min(op,n+d));save();menu()};r.appendChild(b)});$('acts').prepend(r)}show()}
+function levels(){state='menu';$('t').textContent='Уровни';$('d').textContent='Долети до конца, собирай кристаллы и делай трюки.';$('s').textContent='';
+ const A=$('acts');A.innerHTML='';const g=document.createElement('div');g.id='grid';
+ for(let n=1;n<=10;n++){const b=document.createElement('button'),st=sv.lv.st[n]||0,lk=n>sv.lv.open;b.textContent=lk?'—':n+' '+'★'.repeat(st);b.className=lk?'lock':'';b.onclick=()=>{if(!lk)start(n)};g.appendChild(b)}
+ A.appendChild(g);
+ [['Бесконечный забег',()=>start(0)],['Назад',menu]].forEach(([t,f])=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;A.appendChild(b)});show()}
+function win(){state='over';hold=false;rope=null;t0=performance.now();result('Уровень пройден',true,Math.floor(score),false)}
+function result(why,won,m,nb){
+ const pts=m*10+tricks*50;let bonus=0,st=0;
+ if(won){bonus=8+4*lvl;sv.gems+=bonus;st=1+(gems>=10?1:0)+(tricks>=3?1:0);if(st>(sv.lv.st[lvl]||0))sv.lv.st[lvl]=st;sv.lv.open=Math.max(sv.lv.open,lvl+1);sv.lv.sel=0;save();gmUp()}
+ $('t').textContent=why;
+ $('d').textContent=won?'Уровень '+lvl+': '+'★'.repeat(st)+'☆'.repeat(3-st):'Ты пролетел '+m+' м';
+ $('s').textContent='Очки: '+pts+' · трюков: '+tricks+' · кристаллов: '+gems+(won?' · бонус +'+bonus+' ◆':'')+(nb?' · рекорд!':'');
+ const l=[];if(won)l.push(['Дальше',()=>start(lvl+1),'big on']);l.push(['Ещё раз',()=>start(lvl),won?'':'big on']);l.push(['Меню',menu]);
+ acts(l);show();
+}
+function orbit(dt){const r=rope,a=r.a;
+ if(r.th===undefined){r.th=Math.atan2(p.y-a.y,p.x-a.x);const tx=-(p.y-a.y),ty=p.x-a.x;r.dir=(p.vx*tx+p.vy*ty)>=0?1:-1;r.v=Math.min(950,Math.max(480,Math.hypot(p.vx,p.vy)))}
+ const v=r.v*(1+.1*(sv.up.fast||0));r.th+=r.dir*(v/r.L)*dt;
+ const c=Math.cos(r.th),s=Math.sin(r.th);p.x=a.x+c*r.L;p.y=a.y+s*r.L;p.vx=-s*r.dir*v;p.vy=c*r.dir*v}
+function step(dt){
+ const ox=p.x;p.vy+=(1300-110*(sv.up.grav||0))*dt;
+ if(rope){p.vx+=(140+45*sv.up.fast)*dt;if(rope.tL)rope.L+=(rope.tL-rope.L)*Math.min(1,dt*9)}
+ if(sv.sway&&hold)p.vx+=swIn*900*dt;
+
+ if(p.tb>0){p.tb-=dt;p.vx+=380*dt;p.vy-=420*dt}
+ if(sv.spin){if(rope)p.sp=0;else{p.sp+=dt*8;if(p.sp>=6.2832){p.sp-=6.2832;p.vx+=60;trick('Сальто',3)}}}
+ const jm=.7*(sv.up.jet||0);if(jm){if(rope){p.fuel=Math.min(jm,(p.fuel||0)+dt*.8);p.jf=0}else if(hold&&(p.fuel||0)>0){p.vy-=2300*dt;p.fuel-=dt;p.jf=1}else p.jf=0}
+ p.x+=p.vx*dt;p.y+=p.vy*dt;
+ if(rope&&sv.rod)orbit(dt);else if(rope){const a=rope.a,dx=p.x-a.x,dy=p.y-a.y,d=Math.hypot(dx,dy);
+  if(d>rope.L||(sv.rod&&d<rope.L&&d>1)){const nx=dx/d,ny=dy/d;p.x=a.x+nx*rope.L;p.y=a.y+ny*rope.L;const vr=p.vx*nx+p.vy*ny;if(d>rope.L?vr>0:vr<0){p.vx-=vr*nx;p.vy-=vr*ny}}
+ }else p.vx=Math.max(p.vx*(1-.15*dt),sv.sway?-250:200);
+ if(rope&&sv.rod){const sp=Math.hypot(p.vx,p.vy);if(sp>1700){p.vx*=1700/sp;p.vy*=1700/sp}}else p.vx=Math.min(p.vx,820+60*sv.up.fast);
+ if(p.y<14){p.y=14;if(p.vy<0)p.vy=0}
+ if(rope){p.fx=p.x;p.jt=false;const a=rope.a,an=Math.atan2(p.y-a.y,p.x-a.x);let d=an-rope.la;if(d>Math.PI)d-=6.2832;if(d<-Math.PI)d+=6.2832;rope.acc+=d;rope.la=an;if(Math.abs(rope.acc)>6.28){rope.acc=0;if(!rope.lp&&!(p.lpT>0)){rope.lp=1;p.lpT=4;trick('Оборот вокруг крюка',4)}}}
+ else if(!p.jt&&p.x-p.fx>420){p.jt=true;trick('Дальний прыжок',4)}
+ for(const r of rings)if(!r.hit&&ox<r.x&&p.x>=r.x&&Math.abs(p.y-r.y)<r.r){r.hit=true;trick('Кольцо',3)}
+ p.nmT-=dt;p.lpT-=dt;if(!rope&&p.nmT<=0&&p.y<lava-8&&lava-p.y<28){p.nmT=2;trick('На волоске',2)}
+ for(const q of pops)q.age+=dt;pops=pops.filter(q=>q.age<1.4);
+ trail.push({x:p.x,y:p.y});if(trail.length>30)trail.shift();
+ lava=Math.max(430,660-p.x*(.012+Math.min(lvl,30)*.0008)*(1-.2*(sv.up.slow||0)));
+ score=Math.max(score,p.x/50);
+ if(target&&score>=target){win();return}
+ const mr=30+22*sv.up.magnet;
+ for(const o of orbs)if(!o.got&&Math.hypot(o.x-p.x,o.y-p.y)<mr){o.got=true;sfx(84);const gx=1+(sv.up.gemx||0);gems+=gx;sv.gems+=gx;score+=8;shake=3;gmUp()}
+ if(p.y>lava-8){if(sv.shield>0){sv.shield--;save();gmUp();p.vy=-1000;p.y=lava-40;rope=null;shake=10}else die(TH.death)}
+ gen();
+}
+let last=performance.now();
+function frame(now){
+ const dt=Math.min((now-last)/1000,.033);last=now;
+ if(state==='play'){step(dt);sc.textContent=Math.floor(score)+(target?' / '+target:'')+' м'}
+ if(shake>0)shake*=.9;
+ draw(now/1000);requestAnimationFrame(frame);
+}
+function draw(T){
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,TH.top);g.addColorStop(1,TH.bot);
+ ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ cam+=((p.x-W*.3/S)-cam)*.12;
+ const sx=(Math.random()-.5)*shake,sy=(Math.random()-.5)*shake;
+ ctx.fillStyle=TH.star;
+ for(let i=0;i<40;i++){const x=((i*263-cam*S*.15)%(W+40)+W+40)%(W+40)-20,y=(i*97%600)*S*.9;ctx.globalAlpha=.25+(i%4)*.12;
+  if(TH.bubble){ctx.beginPath();ctx.arc(x,y,(3+i%5*3)*S,0,7);ctx.fill()}else ctx.fillRect(x,y,2,2)}
+ ctx.globalAlpha=1;
+ if(TH.snow){ctx.fillStyle='#fff';for(let i=0;i<60;i++){const x=((i*173-cam*S*.3+Math.sin(T+i)*20)%(W+40)+W+40)%(W+40)-20,y=(i*61+T*(30+i%5*12)*S)%(H+20);ctx.globalAlpha=.4+(i%3)*.2;ctx.beginPath();ctx.arc(x,y,(1.5+i%3)*S+.5,0,7);ctx.fill()}ctx.globalAlpha=1}
+ ctx.save();ctx.translate(sx,sy);
+ const X=x=>(x-cam)*S,Y=y=>y*S;
+ if(rope){ctx.strokeStyle=TH.rope;ctx.lineWidth=3;ctx.shadowColor=TH.rope;ctx.shadowBlur=12;ctx.beginPath();ctx.moveTo(X(p.x),Y(p.y));ctx.lineTo(X(rope.a.x),Y(rope.a.y));ctx.stroke();ctx.shadowBlur=0}
+ for(const a of anch){const on=rope&&rope.a===a;const ac=TH.xmas?['#ff3b3b','#ffd23a','#2ecc71','#3aa8ff'][Math.floor(a.x/7)%4]:TH.anc;ctx.fillStyle=on?'#fff':ac;ctx.shadowColor=ac;ctx.shadowBlur=on?26:14;ctx.beginPath();ctx.arc(X(a.x),Y(a.y),(on?10:8)*S+1,0,7);ctx.fill()}
+ ctx.shadowBlur=0;
+ for(const r of rings){ctx.strokeStyle=r.hit?'rgba(255,255,255,.25)':TH.anc;ctx.lineWidth=5*S;ctx.shadowColor=TH.anc;ctx.shadowBlur=r.hit?0:16;ctx.beginPath();ctx.ellipse(X(r.x),Y(r.y),9*S,r.r*S,0,0,7);ctx.stroke()}ctx.shadowBlur=0;
+ for(const o of orbs){if(o.got)continue;const bob=Math.sin(T*3+o.x)*4;ctx.fillStyle=TH.orb;ctx.shadowColor=TH.orb;ctx.shadowBlur=16;
+  const cx=X(o.x),cy=Y(o.y+bob),r=11*S+2;ctx.beginPath();ctx.moveTo(cx,cy-r);ctx.lineTo(cx+r*.7,cy);ctx.lineTo(cx,cy+r);ctx.lineTo(cx-r*.7,cy);ctx.closePath();ctx.fill()}
+ ctx.shadowBlur=0;
+ ctx.fillStyle=TH.rope;
+ for(let i=0;i<trail.length;i++){const q=trail[i];ctx.globalAlpha=i/trail.length*.45;ctx.beginPath();ctx.arc(X(q.x),Y(q.y),(i/trail.length)*9*S,0,7);ctx.fill()}
+ ctx.globalAlpha=1;
+ if(p.jf){ctx.fillStyle='#ffb02a';ctx.shadowColor='#ff6a2a';ctx.shadowBlur=18;ctx.beginPath();ctx.moveTo(X(p.x)-6*S,Y(p.y)+8*S);ctx.lineTo(X(p.x)+6*S,Y(p.y)+8*S);ctx.lineTo(X(p.x),Y(p.y)+(26+Math.random()*10)*S);ctx.fill();ctx.shadowBlur=0}
+ drawBall(X(p.x),Y(p.y),11*S+2,sv.skin,p.x*.03+(p.sp||0)+(p.gr||0));
+ ctx.beginPath();ctx.moveTo(0,H);
+ for(let x=0;x<=W;x+=12)ctx.lineTo(x,Y(lava)+Math.sin((x/S+cam)*.02+T*2)*7*S+Math.sin((x/S+cam)*.05-T*3)*3*S);
+ ctx.lineTo(W,H);ctx.closePath();
+ const lg=ctx.createLinearGradient(0,Y(lava),0,H);lg.addColorStop(0,TH.lava[0]);lg.addColorStop(.3,TH.lava[1]);lg.addColorStop(1,TH.lava[2]);
+ ctx.fillStyle=lg;ctx.shadowColor=TH.lava[0];ctx.shadowBlur=24;ctx.fill();ctx.shadowBlur=0;
+ ctx.textAlign='center';ctx.font='bold '+Math.round(26*S+8)+'px Trebuchet MS,sans-serif';pops.forEach((q,i)=>{ctx.globalAlpha=Math.max(0,1-q.age/1.4);ctx.fillStyle=TH.gold;ctx.shadowColor=TH.glow||TH.ui;ctx.shadowBlur=12;ctx.fillText(tr(q.t),W/2,H*.28-q.age*30+i*34)});ctx.globalAlpha=1;ctx.shadowBlur=0;
+ ctx.restore();
+}
+setInterval(save,4000);addEventListener('pagehide',save);document.addEventListener('visibilitychange',save);
+if(sv.lang==='en')walk(trNode);
+reset();menu();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
